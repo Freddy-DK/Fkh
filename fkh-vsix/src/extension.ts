@@ -12,6 +12,8 @@ let imagesProvider: ImagesTreeProvider;
 let vmsProvider: VMsTreeProvider;
 let currentAccountLabel: string | undefined;
 let currentBackendUrl: string | undefined;
+let interactiveSignIn: Promise<vscode.AuthenticationSession | undefined> | undefined;
+const GITHUB_SCOPES = ['read:user', 'read:org'];
 let projectsView: vscode.TreeView<ProjectTreeItem>;
 let containersView: vscode.TreeView<ContainerTreeItem>;
 let imagesView: vscode.TreeView<ImageTreeItem>;
@@ -91,25 +93,27 @@ function getBackendUrl(): string | undefined {
 
 export function activate(context: vscode.ExtensionContext) {
   outputChannel = vscode.window.createOutputChannel('Fkh');
+  // Tree views refresh in the background (on startup and every 60s); they must never prompt for sign-in.
+  const getGitHubSessionSilently = () => getGitHubSession(false);
 
   projectsProvider = new ProjectsTreeProvider(getRepoName, () => containersProvider.getMyContainers());
   projectsView = vscode.window.createTreeView('fkhProjects', {
     treeDataProvider: projectsProvider,
   });
 
-  containersProvider = new ContainersTreeProvider(getBackendUrl, getGitHubSession);
+  containersProvider = new ContainersTreeProvider(getBackendUrl, getGitHubSessionSilently);
   containersView = vscode.window.createTreeView('fkhContainers', {
     treeDataProvider: containersProvider,
     showCollapseAll: true,
   });
 
-  imagesProvider = new ImagesTreeProvider(getBackendUrl, getGitHubSession);
+  imagesProvider = new ImagesTreeProvider(getBackendUrl, getGitHubSessionSilently);
   imagesView = vscode.window.createTreeView('fkhImages', {
     treeDataProvider: imagesProvider,
     showCollapseAll: true,
   });
 
-  vmsProvider = new VMsTreeProvider(getBackendUrl, getGitHubSession, () => containersProvider.getContainers());
+  vmsProvider = new VMsTreeProvider(getBackendUrl, getGitHubSessionSilently, () => containersProvider.getContainers());
   vmsView = vscode.window.createTreeView('fkhVMs', {
     treeDataProvider: vmsProvider,
     showCollapseAll: true,
@@ -118,12 +122,11 @@ export function activate(context: vscode.ExtensionContext) {
   // Delay initial population to let the extension host settle
   setTimeout(async () => {
     await loadFkhSettings();
-    await containersProvider.refresh();
-    updateConnectionTitle();
-    projectsProvider.refresh();
-    imagesProvider.refresh();
-    await vmsProvider.refresh();
-    vscode.commands.executeCommand('setContext', 'fkh.isAdmin', vmsProvider.visible);
+    // Prompt once at startup (previously the views did this on every refresh).
+    if (!await getGitHubSession(false)) {
+      await getGitHubSession(true);
+    }
+    await refreshAllViews();
     checkAutoStopNotifications();
   }, 5000);
 
@@ -149,6 +152,12 @@ export function activate(context: vscode.ExtensionContext) {
       }
     }),
     vscode.workspace.registerTextDocumentContentProvider('fkh-log', containerLogProvider),
+    // Pick up sign-ins completed elsewhere (e.g. the Accounts menu) without waiting for the next refresh.
+    vscode.authentication.onDidChangeSessions(async (e) => {
+      if (e.provider.id === 'github' && !interactiveSignIn) {
+        await refreshAllViews();
+      }
+    }),
     vscode.commands.registerCommand('fkh.refreshProjects', () => projectsProvider.refresh()),
     vscode.commands.registerCommand('fkh.refreshContainers', async () => {
       await containersProvider.refresh();
@@ -284,7 +293,7 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         const session = await vscode.authentication.getSession(
           'github',
-          ['read:user', 'read:org'],
+          GITHUB_SCOPES,
           { createIfNone: true, clearSessionPreference: true }
         );
         if (!session) { return; }
@@ -393,42 +402,62 @@ async function fetchSecretValue(secretName: string, baseUrl: string, accessToken
   }
 }
 
-async function getGitHubSession(): Promise<vscode.AuthenticationSession | undefined> {
-  try {
-    // Try to get an existing session silently first (works in vscode.dev where
-    // the user is already signed in via GitHub).
-    // Always require read:org — without it the backend's team membership check fails.
-    const existing = await vscode.authentication.getSession(
-      'github',
-      ['read:user', 'read:org'],
-      { createIfNone: false, silent: true }
-    );
-    if (existing) {
-      if (currentAccountLabel !== existing.account.label) {
-        currentAccountLabel = existing.account.label;
-        currentBackendUrl = undefined;
-      }
-      return existing;
-    }
+function setCurrentAccount(session: vscode.AuthenticationSession): vscode.AuthenticationSession {
+  if (currentAccountLabel !== session.account.label) {
+    currentAccountLabel = session.account.label;
+    currentBackendUrl = undefined;
+  }
+  return session;
+}
 
-    // No silent session — prompt interactively and show account picker if
-    // multiple GitHub accounts are signed in.
+async function signInInteractively(): Promise<vscode.AuthenticationSession | undefined> {
+  try {
+    // Show the account picker if multiple GitHub accounts are signed in.
     const session = await vscode.authentication.getSession(
       'github',
-      ['read:user', 'read:org'],
+      GITHUB_SCOPES,
       { createIfNone: true, clearSessionPreference: true }
     );
-    if (session) {
-      if (currentAccountLabel !== session.account.label) {
-        currentAccountLabel = session.account.label;
-        currentBackendUrl = undefined;
-      }
-    }
-    return session;
+    return session ? setCurrentAccount(session) : undefined;
   } catch {
     vscode.window.showErrorMessage('GitHub sign-in was cancelled or failed.');
     return undefined;
   }
+}
+
+/**
+ * Returns the GitHub session, prompting for sign-in only when interactive is true.
+ * Background callers (tree refreshes, timers) must pass interactive=false: VS Code's
+ * GitHub URL-handler flow (used in Codespaces/web) drops the OAuth callback if another
+ * sign-in for the same scopes is started or cancelled while the user is in the browser.
+ */
+async function getGitHubSession(interactive = true): Promise<vscode.AuthenticationSession | undefined> {
+  try {
+    // Always require read:org — without it the backend's team membership check fails.
+    const existing = await vscode.authentication.getSession(
+      'github',
+      GITHUB_SCOPES,
+      { createIfNone: false, silent: true }
+    );
+    if (existing) { return setCurrentAccount(existing); }
+  } catch { /* fall through to interactive sign-in */ }
+
+  if (!interactive) { return undefined; }
+
+  // Share one interactive sign-in between concurrent callers.
+  if (!interactiveSignIn) {
+    interactiveSignIn = signInInteractively().finally(() => { interactiveSignIn = undefined; });
+  }
+  return interactiveSignIn;
+}
+
+async function refreshAllViews(): Promise<void> {
+  await containersProvider.refresh();
+  updateConnectionTitle();
+  projectsProvider.refresh();
+  imagesProvider.refresh();
+  await vmsProvider.refresh();
+  vscode.commands.executeCommand('setContext', 'fkh.isAdmin', vmsProvider.visible);
 }
 
 async function getFunctionCatalog(): Promise<FunctionCatalogResponse | undefined> {

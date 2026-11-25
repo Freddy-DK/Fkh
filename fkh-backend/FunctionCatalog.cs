@@ -127,6 +127,14 @@ public static class FunctionCatalog
                 },
                 new()
                 {
+                    Name = "doNotCreateImage",
+                    Type = "boolean",
+                    Description = "Run the generic image (base_image in deployment.tfvars) and install Business Central from the artifact URL when the container starts, instead of using a prebuilt image. Does not trigger the Create Images workflow. The container starts more slowly.",
+                    Required = false,
+                    DefaultValue = "false"
+                },
+                new()
+                {
                     Name = "licenseFileUrl",
                     Type = "string",
                     Description = "URL to a license file (.bclicense or .flf) to use in the container.",

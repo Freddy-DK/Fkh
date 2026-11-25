@@ -139,6 +139,10 @@ sql_version         = "2022"
 # Contact email for Let's Encrypt
 contact_email_for_letsencrypt = "admin@example.com"
 
+# Generic Business Central image — base image for the Create Images workflow, and the image
+# CreateContainer runs directly when doNotCreateImage is set (BC is then installed at container start).
+base_image = "freddyk/businesscentral:ltsc2022-nosql"
+
 # AAD container authentication — allows users to sign in with Microsoft 365 accounts
 # Requires an App Registration deployer (Option B in Step 2) with:
 #   1. Application.ReadWrite.OwnedBy Microsoft Graph permission (granted with admin consent)

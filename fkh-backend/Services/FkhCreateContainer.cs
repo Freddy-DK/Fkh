@@ -49,6 +49,8 @@ public class FkhCreateContainer : FkhServiceBase
         var multitenant = !string.IsNullOrWhiteSpace(tenantDatabase)
             || (parameters.TryGetValue("multitenant", out var mtVal)
                 && string.Equals(mtVal, "true", StringComparison.OrdinalIgnoreCase));
+        var doNotCreateImage = parameters.TryGetValue("doNotCreateImage", out var dnciVal)
+            && string.Equals(dnciVal, "true", StringComparison.OrdinalIgnoreCase);
 
         var licenseFileUrl = parameters.TryGetValue("licenseFileUrl", out var lfUrl) ? lfUrl : null;
         var authenticationEmail = parameters.TryGetValue("authenticationEmail", out var authEmail) ? authEmail : null;
@@ -62,23 +64,25 @@ public class FkhCreateContainer : FkhServiceBase
         var openPorts = string.Join(",", ParseOpenPorts(openPortsSpec));
 
         var imageTag = GetImageTag(artifactUrl);
-        // TEST: always run the generic no-SQL image and let it install BC from the artifact URL at startup.
-        // To restore the prebuilt-image flow, use the ACR image and call EnsureImageExistsAsync again:
-        //   var fullImage = $"{AcrLoginServer}/{AcrRepository}:{imageTag}";
-        //   await EnsureImageExistsAsync(imageTag, fullImage, artifactUrl);
-        var fullImage = "freddyk/businesscentral:ltsc2022-nosql";
+        // doNotCreateImage: run the generic image and let it install BC from the artifact URL at startup.
+        var fullImage = doNotCreateImage ? BaseImage : $"{AcrLoginServer}/{AcrRepository}:{imageTag}";
         var appName = ResolveNewAppName(parameters);
         var databaseName = appName;
 
         if (!Regex.IsMatch(databaseName, @"^[a-zA-Z0-9_-]+$"))
             throw new ArgumentException("Name contains invalid characters. Only letters, digits, hyphens, and underscores are allowed.");
 
-// TEST
-//        Logger.LogInformation("Checking ACR for image {Image}", fullImage);
-//        await EnsureImageExistsAsync(imageTag, fullImage, artifactUrl);
-//        Logger.LogInformation("Image found. Ensuring a Windows node is ready...");
+        if (doNotCreateImage)
+        {
+            Logger.LogInformation("Using generic image {Image} with artifactUrl {ArtifactUrl}. Ensuring a Windows node is ready...", fullImage, artifactUrl);
+        }
+        else
+        {
+            Logger.LogInformation("Checking ACR for image {Image}", fullImage);
+            await EnsureImageExistsAsync(imageTag, fullImage, artifactUrl);
+            Logger.LogInformation("Image found. Ensuring a Windows node is ready...");
+        }
 
-        Logger.LogInformation("Using image {Image} with artifactUrl {ArtifactUrl}. Ensuring a Windows node is ready...", fullImage, artifactUrl);
         var client = await GetKubernetesClientAsync();
 
         // ── Enforce MaxContainers limit ──────────────────────────────────────
@@ -176,7 +180,7 @@ public class FkhCreateContainer : FkhServiceBase
             (aadAppObjectId, aadAppClientId) = await CreateAadAppRegistrationAsync(appName, redirectUri, aadAuthIsMultitenant);
         }
 
-        await CreateDeploymentAsync(client, deploymentName, appName, fullImage, adminUsername, secretName, publicDnsName, databaseName, cpuRequest, memoryRequest, repo, project, multitenant, useSpot, licenseFileUrl, authenticationEmail, aadAppClientId, aadAppObjectId, aadAuthIsMultitenant, moveAllAppsToDevScope, openPorts, artifactUrl);
+        await CreateDeploymentAsync(client, deploymentName, appName, fullImage, adminUsername, secretName, publicDnsName, databaseName, cpuRequest, memoryRequest, repo, project, multitenant, useSpot, licenseFileUrl, authenticationEmail, aadAppClientId, aadAppObjectId, aadAuthIsMultitenant, moveAllAppsToDevScope, openPorts, doNotCreateImage ? artifactUrl : null);
         await EnsureContainerLoadBalancerServiceAsync(client, appName, openPorts);
 
         // Set auto-stop annotation if requested

@@ -11,6 +11,9 @@
 #   AZURE_SUBSCRIPTION_ID  - Azure subscription ID (synced by Deploy Full Stack)
 #   ACR_LOGIN_SERVER       - ACR login server (synced by Deploy Full Stack)
 #   DBS_STORAGE_ACCOUNT    - Database storage account (synced by Deploy Full Stack)
+#
+# The base image is read from base_image in config/deployment.tfvars and passed
+# to the reusable workflow (its default is used when base_image is not set).
 # ============================================================================
 
 name: Create Images
@@ -26,13 +29,35 @@ on:
         type: string
 
 jobs:
+  config:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      baseImage: ${{ steps.tfvars.outputs.base_image }}
+    steps:
+      - name: Checkout deployment repo
+        uses: actions/checkout@v7
+
+      - name: Parse base image from tfvars
+        id: tfvars
+        shell: pwsh
+        run: |
+          # Optional: when base_image is not set, the reusable workflow uses its default
+          $line = Get-Content config/deployment.tfvars | Where-Object { $_ -match '^\s*base_image\s*=' } | Select-Object -First 1
+          $baseImage = if ($line -match '=\s*"([^"]*)"') { $Matches[1].Trim() } else { '' }
+          Write-Host "base_image: $(if ($baseImage) { $baseImage } else { '(not set - using default)' })"
+          "base_image=$baseImage" >> $env:GITHUB_OUTPUT
+
   create:
+    needs: config
     uses: Freddy-DK/Fkh/.github/workflows/CreateImages.yml@main
     permissions:
       id-token: write
       contents: read
     with:
       artifactUrls: ${{ inputs.artifactUrls }}
+      baseImage: ${{ needs.config.outputs.baseImage }}
     secrets:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}

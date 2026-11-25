@@ -127,6 +127,19 @@ contact_email_for_letsencrypt = "admin@example.com"
 
 Enter a real email address. Let's Encrypt uses this address for certificate expiry notifications.
 
+### Generic Business Central image
+
+```hcl
+base_image = "freddyk/businesscentral:ltsc2022-nosql"
+```
+
+Keep this default unless you have a specific reason to change it. The image is used in two places:
+
+- The **Create Images** workflow reads it from `config/deployment.tfvars` and uses it as the base image for the Business Central images it builds.
+- `CreateContainer` runs it directly when `doNotCreateImage` is set. Business Central is then installed from the artifact URL when the container starts, so no image is built, but the container starts more slowly.
+
+The backend picks up a changed value on the next **Deploy Full Stack** run; the **Create Images** workflow picks it up immediately.
+
 ### AAD container authentication
 
 ```hcl

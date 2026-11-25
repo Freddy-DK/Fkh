@@ -7,6 +7,11 @@ on:
         description: 'Comma-separated list of artifact URLs'
         required: true
         type: string
+      baseImage:
+        description: 'Generic Business Central base image (base_image in the deployment repo config/deployment.tfvars). Empty uses the default from terraform/variables.tf.'
+        required: false
+        type: string
+        default: ''
     secrets:
       AZURE_CLIENT_ID:
         required: true
@@ -95,13 +100,15 @@ jobs:
         shell: pwsh
         env:
           ARTIFACT_URL: ${{ matrix.artifactUrl }}
+          BASE_IMAGE_INPUT: ${{ inputs.baseImage }}
         run: |
           dotnet tool update algoctl --global --prerelease
           $ErrorActionPreference = "Stop"
           Install-Module -Name BcContainerHelper -Force
           Import-Module BcContainerHelper -disableNameChecking
           $artifactUrl = $env:ARTIFACT_URL
-          $baseImage = 'freddyk/businesscentral:ltsc2022-nosql'
+          # Passed by the deployment repo caller from config/deployment.tfvars; the fallback must match the base_image default in terraform/variables.tf
+          $baseImage = if ("$env:BASE_IMAGE_INPUT".Trim()) { "$env:BASE_IMAGE_INPUT".Trim() } else { 'freddyk/businesscentral:ltsc2022-nosql' }
           $labels = Get-BcContainerImageLabels $baseImage
           $osversion = 'ltsc2022'
           Write-Host "Downloading artifacts for: $artifactUrl"

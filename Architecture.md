@@ -373,6 +373,7 @@ Each organization has a file under `terraform/organizations/<org>.tfvars`. Copy 
 | `github_app_installation_id` | Installation ID of the GitHub App |
 | `create_images_repo` | GitHub org/repo where the Create Images workflow runs |
 | `contact_email_for_letsencrypt` | Email for Let's Encrypt certificates |
+| `base_image` | Generic BC image: base image for the Create Images workflow, and run directly by `CreateContainer` with `doNotCreateImage` |
 | AKS sizing | `linux_vm_size`, `windows_vm_size`, `windows_min/max_node_count`, spot pool settings, `windows_overprovision`, `windows_prepull_images` |
 | SQL | `sql_storage_size`, `namespace` |
 

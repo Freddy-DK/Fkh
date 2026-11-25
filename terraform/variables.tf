@@ -355,9 +355,9 @@ variable "allowed_ado_connections" {
 # ── Container image ──────────────────────────────────────────────────────────
 
 variable "base_image" {
-  description = "Base Docker image for Business Central container builds."
+  description = "Generic Business Central Docker image. Used as the base image by the Create Images workflow (read from deployment.tfvars) and run directly by CreateContainer when doNotCreateImage is set."
   type        = string
-  default     = "mcr.microsoft.com/businesscentral:ltsc2022"
+  default     = "freddyk/businesscentral:ltsc2022-nosql"
 }
 
 # ── GitHub App (per-organization, triggers image builds) ─────────────────────────
