@@ -246,6 +246,7 @@ These are not returned by the catalog but can be invoked directly by clients tha
 | `moveAllAppsToDevScope` | boolean | no | `false` | Move published apps to dev scope after DB restore |
 | `multitenant` | boolean | no | `false` | Create as multitenant |
 | `spot` | boolean | no | `false` | Place on a Spot (preemptible) VM |
+| `doNotCreateImage` | boolean | no | `false` | Run the generic image and install BC from the artifact URL at container start instead of using a prebuilt image |
 | `authenticationEmail` | string | no | — | Email for Azure AD authentication |
 
 ### RemoveContainer

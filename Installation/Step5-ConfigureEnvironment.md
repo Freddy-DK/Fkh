@@ -110,9 +110,12 @@ The spot pool, overprovision, and prepull settings are optional optimizations. L
 ```hcl
 namespace        = "app"
 sql_storage_size = "128Gi"
+sql_version      = "2022"
 ```
 
 Keep these defaults unless you have a specific reason to change them.
+
+`sql_version` can be `"2022"`, `"2025"` (each uses the latest CU), or a specific SQL Server image tag starting with `2022-` or `2025-`, such as `"2025-CU9-ubuntu-24.04"`. Upgrading from 2022 to 2025 converts all databases on the persistent disk and cannot be undone.
 
 The SQL Server SA password is not stored in this file. You will create it as a GitHub Secret later in this step.
 
@@ -123,6 +126,19 @@ contact_email_for_letsencrypt = "admin@example.com"
 ```
 
 Enter a real email address. Let's Encrypt uses this address for certificate expiry notifications.
+
+### Generic Business Central image
+
+```hcl
+base_image = "freddyk/businesscentral:ltsc2022-nosql"
+```
+
+Keep this default unless you have a specific reason to change it. The image is used in two places:
+
+- The **Create Images** workflow reads it from `config/deployment.tfvars` and uses it as the base image for the Business Central images it builds.
+- `CreateContainer` runs it directly when `doNotCreateImage` is set. Business Central is then installed from the artifact URL when the container starts, so no image is built, but the container starts more slowly.
+
+The backend picks up a changed value on the next **Deploy Full Stack** run; the **Create Images** workflow picks it up immediately.
 
 ### AAD container authentication
 
